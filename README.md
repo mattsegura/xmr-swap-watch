@@ -1,7 +1,7 @@
 # xmr-swap-watch
 
 A bot that detects BTC⇄XMR atomic swaps on the Bitcoin blockchain and posts them to X (and any
-[Apprise](https://github.com/caronc/apprise) target). Built for
+[Apprise](https://github.com/caronc/apprise) target). Live at [@xmrswapwatch](https://x.com/xmrswapwatch). Built for
 [Monero bounty #3: "Twitter bot for COMIT BTC atomic swaps"](https://bounties.monero.social/posts/3/6-120m-twitter-bot-for-comit-btc-atomic-swaps).
 
 Single file, Python ≥ 3.9 standard library only (Apprise optional).
@@ -51,8 +51,13 @@ python3 swapwatch.py --scan 12                        # one-shot: list swap even
 python3 swapwatch.py --tx <txid>                      # classify one transaction
 python3 swapwatch.py --dry-run --backfill 6           # run the bot, print posts instead of sending
 
-export X_API_KEY=… X_API_SECRET=… X_ACCESS_TOKEN=… X_ACCESS_SECRET=…   # X app with Read+Write
-python3 swapwatch.py --backfill 3 --state /var/lib/swapwatch/state.json
+# X (apps created after 2026-12-01 must use OAuth 2.0): one-time PKCE bootstrap as the bot account
+export X_CLIENT_ID=… X_CLIENT_SECRET=…
+python3 xauth.py url https://your/callback          # open while logged in as the bot, click Authorize
+python3 xauth.py exchange https://your/callback '<redirected url>' ~/.config/swapwatch/x-token.json
+export X_TOKEN_FILE=~/.config/swapwatch/x-token.json  # refresh token rotates and is persisted here
+python3 swapwatch.py --backfill 3 --state state.json
+# legacy OAuth 1.0a apps: X_API_KEY / X_API_SECRET / X_ACCESS_TOKEN / X_ACCESS_SECRET
 python3 -m unittest discover -s tests                 # offline tests on real mainnet fixtures
 ```
 

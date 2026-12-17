@@ -352,6 +352,66 @@ class XNotifier(Notifier):
         return f"https://x.com/i/web/status/{r['data']['id']}"
 
 
+class XOAuth2Notifier(Notifier):
+    """Posts via X API v2 with an OAuth 2.0 user token (PKCE). X apps created after 2026-12-01 cannot use
+    OAuth 1.0a. The refresh token rotates on every use, so it is persisted in ``token_file``.
+    Bootstrap the token file once with ``python3 xauth.py``."""
+
+    TOKEN_URL = "https://api.x.com/2/oauth2/token"
+
+    def __init__(self, client_id: str, client_secret: str | None, token_file: str):
+        self.client_id, self.client_secret, self.token_file = client_id, client_secret, token_file
+        with open(token_file) as f:
+            self.tok = json.load(f)
+
+    @classmethod
+    def from_env(cls) -> "XOAuth2Notifier | None":
+        cid, tf = os.environ.get("X_CLIENT_ID"), os.environ.get("X_TOKEN_FILE")
+        if cid and tf and os.path.exists(tf):
+            return cls(cid, os.environ.get("X_CLIENT_SECRET") or None, tf)
+        return None
+
+    @staticmethod
+    def token_request(client_id, client_secret, form: dict) -> dict:
+        headers = {"Content-Type": "application/x-www-form-urlencoded", **UA}
+        form = {**form, "client_id": client_id}
+        if client_secret:
+            headers["Authorization"] = "Basic " + base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
+        req = urllib.request.Request(XOAuth2Notifier.TOKEN_URL, data=urllib.parse.urlencode(form).encode(),
+                                     headers=headers, method="POST")
+        try:
+            tok = json.load(urllib.request.urlopen(req, timeout=30))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"X token {e.code}: {e.read().decode()[:300]}") from e
+        tok["expires_at"] = time.time() + int(tok.get("expires_in", 7200)) - 120
+        return tok
+
+    def _save(self):
+        tmp = self.token_file + ".tmp"
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(self.tok, f)
+        os.replace(tmp, self.token_file)
+
+    def _access_token(self) -> str:
+        if time.time() >= self.tok.get("expires_at", 0):
+            new = self.token_request(self.client_id, self.client_secret,
+                                     {"grant_type": "refresh_token", "refresh_token": self.tok["refresh_token"]})
+            new.setdefault("refresh_token", self.tok["refresh_token"])
+            self.tok = new
+            self._save()
+        return self.tok["access_token"]
+
+    def send(self, text: str) -> str:
+        req = urllib.request.Request(XNotifier.URL, data=json.dumps({"text": text}).encode(), method="POST",
+                                     headers={"Authorization": "Bearer " + self._access_token(),
+                                              "Content-Type": "application/json", **UA})
+        try:
+            r = json.load(urllib.request.urlopen(req, timeout=30))
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"X API {e.code}: {e.read().decode()[:400]}") from e
+        return f"https://x.com/i/web/status/{r['data']['id']}"
+
+
 class AppriseNotifier(Notifier):
     """Any Apprise URL(s): Telegram, Discord, Mastodon, Nostr, Matrix, ... (pip install apprise)."""
 
@@ -393,7 +453,7 @@ class State:
 def build_notifiers(args) -> list[Notifier]:
     ns: list[Notifier] = [StdoutNotifier()]
     if not args.dry_run:
-        x = XNotifier.from_env()
+        x = XOAuth2Notifier.from_env() or XNotifier.from_env()
         if x:
             ns.append(x)
         urls = [u for u in os.environ.get("APPRISE_URLS", "").split() if u]

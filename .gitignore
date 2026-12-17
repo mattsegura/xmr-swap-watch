@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+state.json
+*.tmp
+.env
+swapwatch-state.json

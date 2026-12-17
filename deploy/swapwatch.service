@@ -1,0 +1,13 @@
+[Unit]
+Description=xmr-swap-watch: announce BTC<>XMR atomic swaps
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/xmr-swap-watch
+EnvironmentFile=-%h/.config/swapwatch.env
+ExecStart=/usr/bin/python3 %h/xmr-swap-watch/swapwatch.py --state %h/xmr-swap-watch/state.json --backfill 1
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
